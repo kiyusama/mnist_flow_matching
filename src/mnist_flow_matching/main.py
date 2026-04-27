@@ -6,7 +6,7 @@ from torchvision import datasets, transforms
 from torchvision.utils import save_image
 import os
 from tqdm import tqdm
-from mnist_diffusion.model import UNet
+from mnist_flow_matching.model import UNet
 
 # ハイパーパラメータ
 BATCH_SIZE = 128
