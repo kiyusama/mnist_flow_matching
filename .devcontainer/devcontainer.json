@@ -1,0 +1,27 @@
+{
+  "name": "RL PyTorch GPU",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "zsh"
+      },
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "ms-python.mypy-type-checker"
+      ]
+    }
+  },
+  // コンテナ起動時にGPUを有効化する設定
+  "runArgs": [
+    "--gpus",
+    "all",
+    "--shm-size",
+    "8gb"
+  ],
+  "postCreateCommand": "uv sync && uv run pre-commit install"
+}

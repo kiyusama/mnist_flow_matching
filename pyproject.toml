@@ -1,0 +1,39 @@
+[project]
+name = "mnist-flow-matching"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "matplotlib>=3.10.9",
+    "tensorboard>=2.20.0",
+    "torch>=2.11.0",
+    "torchvision>=0.26.0",
+    "tqdm>=4.67.3",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.20.2",
+    "poethepoet>=0.44.0",
+    "pre-commit>=4.6.0",
+    "ruff>=0.15.11",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.poe.tasks]
+run = "python -m mnist_flow_matching.main"
+tb = "tensorboard --logdir logs"
+lint = "ruff check . --fix"
+format = "ruff format ."
+typecheck = "mypy ."
+check-all = ["lint", "format", "typecheck"]
+
+[tool.ruff]
+line-length = 119
+
+[tool.mypy]
+ignore_missing_imports = true

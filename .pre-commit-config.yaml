@@ -1,0 +1,23 @@
+repos:
+  - repo: local
+    hooks:
+      # Ruff Linter
+      - id: ruff
+        name: ruff
+        entry: ruff check --fix
+        language: system
+        types: [python]
+
+      # Ruff Formatter
+      - id: ruff-format
+        name: ruff-format
+        entry: ruff format
+        language: system
+        types: [python]
+
+      # Mypy
+      - id: mypy
+        name: mypy
+        entry: mypy
+        language: system
+        types: [python]
