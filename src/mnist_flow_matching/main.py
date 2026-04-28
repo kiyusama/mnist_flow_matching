@@ -1,4 +1,5 @@
 import torch
+import torch.nn as nn
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from torchvision import datasets, transforms
@@ -30,7 +31,7 @@ def generate_images(model, num_images, labels):
         dt = 1 / NUM_STEPS
         for i in tqdm(range(NUM_STEPS), desc="Sampling", total=NUM_STEPS):
             # 現在のtはなにか
-            t = torch.full((num_images,), i * dt, device=DEVICE, dtype=torch.long)
+            t = torch.full((num_images,), i * dt, device=DEVICE, dtype=torch.float32)
 
             # 予測ベクトル
             predicted_vector = model(x, t, labels)
@@ -59,8 +60,8 @@ def train():
     dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=True)
 
     model = UNet(in_channels=CHANNELS, out_channels=CHANNELS).to(DEVICE)
-    #    optimizer = torch.optim.Adam(model.parameters(), lr=LR)
-    #    criterion = nn.MSELoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=LR)
+    criterion = nn.MSELoss()
 
     # 学習ループ
     for epoch in range(EPOCHS):
@@ -69,27 +70,35 @@ def train():
         pbar = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{EPOCHS}")
 
         for images, labels in pbar:
-            images = images.to(DEVICE)
+            # t=1の画像
+            x_1 = images.to(DEVICE)
             labels = labels.to(DEVICE)
 
-            # # 各バッチにランダムなtを設定
-            # t = torch.randint(0, T, (BATCH_SIZE,), device=DEVICE).long()
+            # t=0の画像(ノイズ)
+            x_0 = torch.randn_like(x_1)
 
-            # # ノイズを生成
-            # noise = torch.randn_like(images).to(DEVICE)
-            # noisy_images = add_noise(images, t, noise)
+            # 各バッチにランダムなtを設定。範囲は[0,1]
+            t = torch.rand((BATCH_SIZE,), device=DEVICE)
+            # x_t計算用に変形したものも用意
+            t_expand = t.view(-1, 1, 1, 1)
 
-            # # ノイズを予測
-            # predicted_noise = model(noisy_images, t, labels)
+            # 時点tでの画像
+            x_t = t_expand * x_1 + (1 - t_expand) * x_0
 
-            # # 損失計算と更新
-            # loss = criterion(predicted_noise, noise)
-            # optimizer.zero_grad()
-            # loss.backward()
-            # optimizer.step()
+            # ベクトルを予測
+            predicted_vector = model(x_t, t, labels)
 
-            # epoch_loss += loss.item()
-            # pbar.set_postfix({"loss": f"{loss.item():.4f}"})
+            # 目標ベクトル
+            target_vector = x_1 - x_0
+
+            # 損失計算と更新
+            loss = criterion(predicted_vector, target_vector)
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+
+            epoch_loss += loss.item()
+            pbar.set_postfix({"loss": f"{loss.item():.4f}"})
 
         # 1エポックの平均LossをTensorBoardに記録
         avg_epoch_loss = epoch_loss / len(dataloader)
