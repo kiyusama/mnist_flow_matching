@@ -52,8 +52,9 @@ def train():
     # [-1,1]に正規化
     transform = transforms.Compose(
         [
+            transforms.RandomHorizontalFlip(),
             transforms.ToTensor(),
-            transforms.Normalize((0.5,), (0.5,), (0.5,)),
+            transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
         ]
     )
 
