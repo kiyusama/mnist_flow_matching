@@ -6,15 +6,16 @@ from torchvision import datasets, transforms
 from torchvision.utils import save_image
 import os
 from tqdm import tqdm
-from mnist_flow_matching.model import UNet
+from mnist_flow_matching.model import DiT
 
 # ハイパーパラメータ
 BATCH_SIZE = 128
-EPOCHS = 100
+EPOCHS = 500
 NUM_STEPS = 50
-LR = 2e-4
-IMAGE_SIZE = 28
-CHANNELS = 1
+LR = 1e-4
+IMAGE_SIZE = 32
+CHANNELS = 3
+PATCH_SIZE = 2
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -52,15 +53,25 @@ def train():
     transform = transforms.Compose(
         [
             transforms.ToTensor(),
-            transforms.Normalize((0.5,), (0.5,)),
+            transforms.Normalize((0.5,), (0.5,), (0.5,)),
         ]
     )
 
-    dataset = datasets.MNIST(root="./data", train=True, download=True, transform=transform)
+    dataset = datasets.CIFAR10(root="./data", train=True, download=True, transform=transform)
     dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=True)
 
-    model = UNet(in_channels=CHANNELS, out_channels=CHANNELS).to(DEVICE)
-    optimizer = torch.optim.Adam(model.parameters(), lr=LR)
+    model = DiT(
+        img_size=IMAGE_SIZE,
+        patch_size=PATCH_SIZE,
+        in_channels=CHANNELS,
+        out_channels=CHANNELS,
+        hidden_size=384,
+        depth=12,
+        num_heads=6,
+        num_labels=10,
+    ).to(DEVICE)
+
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     criterion = nn.MSELoss()
 
     # 学習ループ

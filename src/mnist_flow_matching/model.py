@@ -66,6 +66,9 @@ class SinusoidalPositionEmbeddings(nn.Module):
         self.dim = dim
 
     def forward(self, time):
+        # timeは[0,1]から[0,1000]へ
+        time = time * 1000
+
         device = time.device
         half_dim = self.dim // 2
         embeddings = math.log(10000) / (half_dim - 1)
@@ -192,4 +195,130 @@ class DiTBlock(nn.Module):
 
         # 残差接続
         x = x + gate_mlp.unsqueeze(1) * mlp_out
+        return x
+
+
+# 最後の正規化と線形投影
+class FinalLayer(nn.Module):
+    def __init__(self, hidden_size, patch_size, out_channels, cond_emb_dim):
+        super().__init__()
+
+        self.norm = nn.LayerNorm(
+            hidden_size,
+            elementwise_affine=False,
+            eps=1e-6,
+        )
+
+        # AdaLN用の変調パラメータ（shift, scale）を生成
+        self.adaLN_modulation = nn.Sequential(
+            nn.SiLU(),
+            nn.Linear(cond_emb_dim, 2 * hidden_size, bias=True),
+        )
+
+        # パッチ１つにつき1次元配列になるよう整形
+        out_dim = (patch_size**2) * out_channels
+        self.linear = nn.Linear(hidden_size, out_dim, bias=True)
+
+        # AdaLN-Zeroの初期化
+        nn.init.zeros_(self.adaLN_modulation[-1].weight)
+        nn.init.zeros_(self.adaLN_modulation[-1].bias)
+        nn.init.zeros_(self.linear.weight)
+        nn.init.zeros_(self.linear.bias)
+
+    def forward(self, x, cond_emb):
+        shift, scale = self.adaLN_modulation(cond_emb).chunk(2, dim=-1)
+        x = self.norm(x) * (1 + scale.unsqueeze(1)) + shift.unsqueeze(1)
+        x = self.linear(x)
+        return x
+
+
+class DiT(nn.Module):
+    def __init__(
+        self,
+        img_size,
+        patch_size,
+        in_channels,
+        out_channels,
+        hidden_size=256,
+        depth=6,
+        num_heads=8,
+        mlp_ratio=4.0,
+        num_labels=10,
+        cond_emb_dim=256,
+    ):
+        super().__init__()
+        self.img_size = img_size
+        self.patch_size = patch_size
+        self.out_channels = out_channels
+        self.grid_size = img_size // patch_size
+
+        # 画像のパッチ分割
+        self.patch_emb = PatchEmb(img_size, in_channels, patch_size, hidden_size)
+
+        pos_emb = get_2d_sinusoidal_pos_emb(hidden_size, self.grid_size)
+        # modelと一緒にGPUへ送るため
+        self.register_buffer("pos_emb", pos_emb, persistent=False)
+
+        # 時間の埋め込み
+        self.time_embedder = nn.Sequential(
+            SinusoidalPositionEmbeddings(hidden_size),
+            nn.Linear(hidden_size, cond_emb_dim),
+            nn.SiLU(),
+            nn.Linear(cond_emb_dim, cond_emb_dim),
+        )
+
+        # ラベルの埋め込み
+        self.label_embedder = nn.Sequential(
+            nn.Embedding(num_labels, cond_emb_dim),
+            nn.Linear(cond_emb_dim, cond_emb_dim),
+            nn.SiLU(),
+            nn.Linear(cond_emb_dim, cond_emb_dim),
+        )
+
+        # DiTブロックのリスト
+        self.blocks = nn.ModuleList(
+            [
+                DiTBlock(hidden_size=hidden_size, num_heads=num_heads, mlp_ratio=mlp_ratio, cond_emb_dim=cond_emb_dim)
+                for _ in range(depth)
+            ]
+        )
+
+        # 出力層
+        self.final_layer = FinalLayer(hidden_size, patch_size, out_channels, cond_emb_dim)
+
+    # パッチを結合して１枚の画像に戻す
+    def reshape(self, x):
+        B = x.shape[0]
+        p = self.patch_size
+        h = w = self.grid_size
+        c = self.out_channels
+
+        x = x.view(B, h, w, p, p, c)
+        # 並べ替え
+        x = x.permute(0, 5, 1, 3, 2, 4)
+        # 隣り合うパッチを結合
+        x = x.contiguous().view(B, c, h * p, w * p)
+
+        return x
+
+    def forward(self, x, t, label):
+        # パッチ化
+        x = self.patch_emb(x)
+        x = x + self.pos_emb
+
+        # 時間とラベルの情報を融合
+        t_emb = self.time_embedder(t)
+        label_emb = self.label_embedder(label)
+        cond_emb = t_emb + label_emb
+
+        # DiTブロックを順番に通す
+        for block in self.blocks:
+            x = block(x, cond_emb)
+
+        # 正規化と線形投影
+        x = self.final_layer(x, cond_emb)
+
+        # パッチを結合
+        x = self.reshape(x)
+
         return x
