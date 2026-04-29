@@ -10,12 +10,16 @@ from mnist_flow_matching.model import DiT
 
 # ハイパーパラメータ
 BATCH_SIZE = 128
-EPOCHS = 500
+EPOCHS = 1000
 NUM_STEPS = 50
 LR = 1e-4
 IMAGE_SIZE = 32
 CHANNELS = 3
 PATCH_SIZE = 2
+NUM_LABELS = 10
+NULL_LABEL_ID = NUM_LABELS
+CFG_DROP_PROB = 0.1
+CFG_SCALE = 2.0
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -29,19 +33,33 @@ def generate_images(model, num_images, labels):
         # 完全にランダムなノイズからスタート
         x = torch.randn((num_images, CHANNELS, IMAGE_SIZE, IMAGE_SIZE)).to(DEVICE)
 
+        # 条件なしラベルも用意
+        null_labels = torch.full_like(labels, NULL_LABEL_ID)
+
         dt = 1 / NUM_STEPS
         for i in tqdm(range(NUM_STEPS), desc="Sampling", total=NUM_STEPS):
             # 現在のtはなにか
             t = torch.full((num_images,), i * dt, device=DEVICE, dtype=torch.float32)
 
-            # 予測ベクトル
-            predicted_vector = model(x, t, labels)
+            # 条件あり用となし用をまとめる
+            x_double = torch.cat([x, x], dim=0)
+            t_double = torch.cat([t, t], dim=0)
+            labels_double = torch.cat([labels, null_labels], dim=0)
 
-            # x_{t-1} を計算
-            x = x + predicted_vector * dt
+            # 予測ベクトル
+            predicted_vector_double = model(x_double, t_double, labels_double)
+
+            # 条件付きと条件なしの結果を分割
+            v_cond, v_uncond = predicted_vector_double.chunk(2, dim=0)
+
+            # CFG込のベクトルを計算
+            vector = v_uncond + CFG_SCALE * (v_cond - v_uncond)
+            x = x + vector * dt
 
         # [-1,1]から[0,1]へ戻す
         x = (x.clamp(-1, 1) + 1) / 2
+
+        model.train()
         return x.cpu()
 
 
@@ -69,9 +87,8 @@ def train():
         hidden_size=384,
         depth=12,
         num_heads=6,
-        num_labels=10,
+        num_labels=NUM_LABELS + 1,  # CFG用に+1
     ).to(DEVICE)
-    model = torch.compile(model)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     criterion = nn.MSELoss()
@@ -87,6 +104,10 @@ def train():
             x_1 = images.to(DEVICE)
             labels = labels.to(DEVICE)
 
+            # nullラベルを混入させる
+            drop_mask = torch.rand(labels.shape[0], device=DEVICE) < CFG_DROP_PROB
+            labels = torch.where(drop_mask, torch.full_like(labels, NULL_LABEL_ID), labels)
+
             # t=0の画像(ノイズ)
             x_0 = torch.randn_like(x_1)
 
@@ -94,7 +115,7 @@ def train():
             target_vector = x_1 - x_0
 
             # 各バッチにランダムなtを設定。範囲は[0,1]
-            t = torch.rand((BATCH_SIZE,), device=DEVICE)
+            t = torch.rand((x_1.size(0),), device=DEVICE)
             # x_t計算用に変形したものも用意
             t_expand = t.view(-1, 1, 1, 1)
 
@@ -127,7 +148,6 @@ def train():
                 imgs,
                 f"./outputs/img_{epoch + 1}.png",
                 nrow=4,
-                normalize=True,
             )
 
             # 重みの保存
