@@ -71,6 +71,7 @@ def train():
         num_heads=6,
         num_labels=10,
     ).to(DEVICE)
+    model = torch.compile(model)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     criterion = nn.MSELoss()
@@ -89,6 +90,9 @@ def train():
             # t=0の画像(ノイズ)
             x_0 = torch.randn_like(x_1)
 
+            # 目標ベクトル
+            target_vector = x_1 - x_0
+
             # 各バッチにランダムなtを設定。範囲は[0,1]
             t = torch.rand((BATCH_SIZE,), device=DEVICE)
             # x_t計算用に変形したものも用意
@@ -97,14 +101,13 @@ def train():
             # 時点tでの画像
             x_t = t_expand * x_1 + (1 - t_expand) * x_0
 
-            # ベクトルを予測
-            predicted_vector = model(x_t, t, labels)
+            # AMP (cuda限定)
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                # ベクトルを予測
+                predicted_vector = model(x_t, t, labels)
+                # 損失計算
+                loss = criterion(predicted_vector, target_vector)
 
-            # 目標ベクトル
-            target_vector = x_1 - x_0
-
-            # 損失計算と更新
-            loss = criterion(predicted_vector, target_vector)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()

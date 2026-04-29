@@ -9,6 +9,7 @@ RUN apt-get update && \
   apt-get install -y  \
   git \
   zsh \
+  build-essential \
   tmux && \
   rm -rf /var/lib/apt/lists/*
 
