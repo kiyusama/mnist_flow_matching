@@ -1,7 +1,5 @@
 data/
-outputs/
-checkpoints/
-logs/
+runs/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

@@ -5,9 +5,10 @@ from torch.utils.tensorboard import SummaryWriter
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torchvision import datasets, transforms
 from torchvision.utils import save_image
-import os
 from tqdm import tqdm
 from mnist_flow_matching.model import DiT
+from pathlib import Path
+from datetime import datetime
 
 # ハイパーパラメータ
 BATCH_SIZE = 128
@@ -23,10 +24,6 @@ CFG_DROP_PROB = 0.1
 CFG_SCALE = 2.0
 EMA_DECAY = 0.9999
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-
-
-os.makedirs("./checkpoints", exist_ok=True)
-os.makedirs("./outputs", exist_ok=True)
 
 
 def generate_images(model, num_images, labels):
@@ -66,8 +63,21 @@ def generate_images(model, num_images, labels):
 
 
 def train():
+
+    # 結果保存用のdir名に日時を使用
+    run_name = datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_dir = Path("runs") / run_name
+
+    checkpoint_dir = run_dir / "checkpoints"
+    output_dir = run_dir / "outputs"
+    log_dir = run_dir / "logs"
+
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
+
     # tensorboardの初期化
-    writer = SummaryWriter(log_dir="./logs")
+    writer = SummaryWriter(log_dir=log_dir)
 
     # [-1,1]に正規化
     transform = transforms.Compose(
@@ -161,19 +171,19 @@ def train():
         writer.add_scalar("Loss/train", avg_epoch_loss, epoch + 1)
 
         if (epoch + 1) % 10 == 0:
-            sample_labels = torch.tensor([i % 10 for i in range(16)], device=DEVICE)
+            sample_labels = torch.tensor([i % 10 for i in range(25)], device=DEVICE)
             # 生成にはEMAモデルを使用
-            imgs = generate_images(ema_model, 16, sample_labels)
+            imgs = generate_images(ema_model, 25, sample_labels)
             # 画像を1枚にまとめて保存
             save_image(
                 imgs,
-                f"./outputs/img_{epoch + 1}.png",
-                nrow=4,
+                output_dir / f"img_{epoch + 1}.png",
+                nrow=5,
             )
 
             # 重みの保存
-            torch.save(model.state_dict(), f"./checkpoints/model_{epoch + 1}.pth")
-            torch.save(ema_model.module.state_dict(), f"./checkpoints/model_{epoch + 1}_ema.pth")
+            torch.save(model.state_dict(), checkpoint_dir / f"model_{epoch + 1}.pth")
+            torch.save(ema_model.module.state_dict(), checkpoint_dir / f"model_{epoch + 1}_ema.pth")
 
 
 if __name__ == "__main__":
