@@ -98,6 +98,11 @@ class DiTBlock(nn.Module):
         self.hidden_size = hidden_size
         self.num_heads = num_heads
 
+        # QK-Normで正規化
+        head_dim = hidden_size // num_heads
+        self.q_norm = nn.LayerNorm(head_dim)
+        self.k_norm = nn.LayerNorm(head_dim)
+
         # Attention前の正規化 AdaLNで都度 γ, βを計算。学習はさせない
         self.norm1 = nn.LayerNorm(
             hidden_size,
@@ -172,6 +177,10 @@ class DiTBlock(nn.Module):
         q = q.view(B, N, self.num_heads, head_dim).transpose(1, 2)
         k = k.view(B, N, self.num_heads, head_dim).transpose(1, 2)
         v = v.view(B, N, self.num_heads, head_dim).transpose(1, 2)
+
+        # QK-Norm
+        q = self.q_norm(q)
+        k = self.k_norm(k)
 
         # Attention計算
         attn_out = F.scaled_dot_product_attention(q, k, v)
