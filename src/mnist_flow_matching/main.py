@@ -139,7 +139,9 @@ def train():
             target_vector = x_1 - x_0
 
             # 各バッチにランダムなtを設定。範囲は[0,1]
-            t = torch.rand((x_1.size(0),), device=DEVICE)
+            # 重点サンプリングで0.5前後を中心に学習するようにする
+            z = torch.randn((x_1.size(0),), device=DEVICE)
+            t = torch.sigmoid(z)
             # x_t計算用に変形したものも用意
             t_expand = t.view(-1, 1, 1, 1)
 
