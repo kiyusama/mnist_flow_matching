@@ -98,6 +98,15 @@ def train():
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     criterion = nn.MSELoss()
 
+    # 学習率スケジューラ
+    scheduler = torch.optim.lr_scheduler.OneCycleLR(
+        optimizer,
+        max_lr=LR,
+        epochs=EPOCHS,
+        steps_per_epoch=len(dataloader),
+        pct_start=0.05,
+    )
+
     # 学習ループ
     for epoch in range(EPOCHS):
         model.train()
@@ -136,7 +145,11 @@ def train():
 
             optimizer.zero_grad()
             loss.backward()
+            # 勾配のクリッピング
+            nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
+            # 学習率の減衰
+            scheduler.step()
             # EMAも更新
             ema_model.update_parameters(model)
 
