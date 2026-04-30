@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torchvision import datasets, transforms
 from torchvision.utils import save_image
 import os
@@ -10,7 +11,7 @@ from mnist_flow_matching.model import DiT
 
 # ハイパーパラメータ
 BATCH_SIZE = 128
-EPOCHS = 1000
+EPOCHS = 2000
 NUM_STEPS = 50
 LR = 1e-4
 IMAGE_SIZE = 32
@@ -20,6 +21,7 @@ NUM_LABELS = 10
 NULL_LABEL_ID = NUM_LABELS
 CFG_DROP_PROB = 0.1
 CFG_SCALE = 2.0
+EMA_DECAY = 0.9999
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -90,6 +92,9 @@ def train():
         num_labels=NUM_LABELS + 1,  # CFG用に+1
     ).to(DEVICE)
 
+    # EMAモデル
+    ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(EMA_DECAY))
+
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     criterion = nn.MSELoss()
 
@@ -132,6 +137,8 @@ def train():
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
+            # EMAも更新
+            ema_model.update_parameters(model)
 
             epoch_loss += loss.item()
             pbar.set_postfix({"loss": f"{loss.item():.4f}"})
@@ -142,7 +149,8 @@ def train():
 
         if (epoch + 1) % 10 == 0:
             sample_labels = torch.tensor([i % 10 for i in range(16)], device=DEVICE)
-            imgs = generate_images(model, 16, sample_labels)
+            # 生成にはEMAモデルを使用
+            imgs = generate_images(ema_model, 16, sample_labels)
             # 画像を1枚にまとめて保存
             save_image(
                 imgs,
@@ -152,6 +160,7 @@ def train():
 
             # 重みの保存
             torch.save(model.state_dict(), f"./checkpoints/model_{epoch + 1}.pth")
+            torch.save(ema_model.module.state_dict(), f"./checkpoints/model_{epoch + 1}_ema.pth")
 
 
 if __name__ == "__main__":
