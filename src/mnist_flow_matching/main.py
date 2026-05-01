@@ -3,6 +3,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
+from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
 from torchvision import datasets, transforms
 from torchvision.utils import save_image
 from tqdm import tqdm
@@ -14,7 +15,7 @@ from datetime import datetime
 BATCH_SIZE = 128
 EPOCHS = 2000
 NUM_STEPS = 50
-LR = 1e-4
+LR = 3e-4
 IMAGE_SIZE = 32
 CHANNELS = 3
 PATCH_SIZE = 2
@@ -89,7 +90,7 @@ def train():
     )
 
     dataset = datasets.CIFAR10(root="./data", train=True, download=True, transform=transform)
-    dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=True)
+    dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=False)
 
     model = DiT(
         img_size=IMAGE_SIZE,
@@ -108,16 +109,37 @@ def train():
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     criterion = nn.MSELoss()
 
+    # ========================
     # 学習率スケジューラ
-    scheduler = torch.optim.lr_scheduler.OneCycleLR(
+    # ========================
+
+    total_steps = EPOCHS * len(dataloader)
+    warmup_steps = int(total_steps * 0.05)
+
+    # ウォームアップ
+    warmup_scheduler = LinearLR(
         optimizer,
-        max_lr=LR,
-        epochs=EPOCHS,
-        steps_per_epoch=len(dataloader),
-        pct_start=0.05,
+        start_factor=0.01,
+        end_factor=1.0,
+        total_iters=warmup_steps,
+    )
+    # コサイン減衰
+    cosine_scheduler = CosineAnnealingLR(
+        optimizer,
+        T_max=(total_steps - warmup_steps),
+        eta_min=1e-6,
+    )
+    # 2つのスケジューラを結合
+    scheduler = SequentialLR(
+        optimizer,
+        schedulers=[warmup_scheduler, cosine_scheduler],
+        milestones=[warmup_steps],
     )
 
+    # ========================
     # 学習ループ
+    # ========================
+
     for epoch in range(EPOCHS):
         model.train()
         epoch_loss = 0
