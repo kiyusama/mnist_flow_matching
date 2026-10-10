@@ -39,7 +39,7 @@ def generate_images(model, num_images, labels):
         null_labels = torch.full_like(labels, NULL_LABEL_ID)
 
         dt = 1 / NUM_STEPS
-        for i in tqdm(range(NUM_STEPS), desc="Sampling", total=NUM_STEPS):
+        for i in tqdm(range(NUM_STEPS), desc="Sampling"):
             # 現在のtはなにか
             t = torch.full((num_images,), i * dt, device=DEVICE, dtype=torch.float32)
 
@@ -92,7 +92,9 @@ def train():
     )
 
     dataset = datasets.CIFAR10(root="./data", train=True, download=True, transform=transform)
-    dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=False)
+    dataloader = DataLoader(
+        dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=4, pin_memory=True, persistent_workers=True
+    )
 
     model = DiT(
         img_size=IMAGE_SIZE,
@@ -175,7 +177,7 @@ def train():
             x_t = t_expand * x_1 + (1 - t_expand) * x_0
 
             # AMP (cuda限定)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            with torch.amp.autocast(DEVICE, dtype=torch.bfloat16):
                 # ベクトルを予測
                 predicted_vector = model(x_t, t, labels)
                 # 損失計算
@@ -199,7 +201,7 @@ def train():
         writer.add_scalar("Loss/train", avg_epoch_loss, epoch + 1)
 
         if (epoch + 1) % 10 == 0:
-            sample_labels = torch.tensor([i % 10 for i in range(25)], device=DEVICE)
+            sample_labels = torch.arange(25, device=DEVICE) % NUM_LABELS
             # 生成にはEMAモデルを使用
             imgs = generate_images(ema_model, 25, sample_labels)
             # 画像を1枚にまとめて保存
