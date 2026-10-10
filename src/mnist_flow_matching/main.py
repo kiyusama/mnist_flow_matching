@@ -32,7 +32,7 @@ def generate_images(model, num_images, labels):
     with torch.no_grad():
         model.eval()  # 推論モードへ
         # 完全にランダムなノイズからスタート
-        x = torch.randn((num_images, CHANNELS, IMAGE_SIZE, IMAGE_SIZE)).to(DEVICE)
+        x = torch.randn((num_images, CHANNELS, IMAGE_SIZE, IMAGE_SIZE), device=DEVICE)
 
         # 条件なしラベルも用意
         null_labels = torch.full_like(labels, NULL_LABEL_ID)
@@ -48,17 +48,15 @@ def generate_images(model, num_images, labels):
             labels_double = torch.cat([labels, null_labels], dim=0)
 
             # 予測ベクトル
-            predicted_vector_double = model(x_double, t_double, labels_double)
+            with torch.amp.autocast(DEVICE, dtype=torch.bfloat16):
+                predicted_vector_double = model(x_double, t_double, labels_double)
 
             # 条件付きと条件なしの結果を分割
-            v_cond, v_uncond = predicted_vector_double.chunk(2, dim=0)
+            v_cond, v_uncond = predicted_vector_double.float().chunk(2, dim=0)
 
             # CFG込のベクトルを計算
             vector = v_uncond + CFG_SCALE * (v_cond - v_uncond)
             x = x + vector * dt
-
-        # [-1,1]から[0,1]へ戻す
-        x = (x.clamp(-1, 1) + 1) / 2
 
         model.train()
         return x.cpu()
@@ -128,7 +126,7 @@ def train():
 
             # nullラベルを混入させる
             drop_mask = torch.rand(labels.shape[0], device=DEVICE) < CFG_DROP_PROB
-            labels = torch.where(drop_mask, torch.full_like(labels, NULL_LABEL_ID), labels)
+            labels = labels.masked_fill(drop_mask, NULL_LABEL_ID)
 
             # t=0の画像(ノイズ)
             x_0 = torch.randn_like(x_1)
@@ -179,6 +177,8 @@ def train():
                 imgs,
                 output_dir / f"img_{epoch + 1}.png",
                 nrow=5,
+                normalize=True,
+                value_range=(-1, 1),
             )
 
             # 重みの保存
