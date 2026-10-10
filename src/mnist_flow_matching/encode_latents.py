@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import torch
 from datasets import load_dataset
@@ -30,6 +32,7 @@ def preprocess(batch):
 
 
 def encode():
+    Path(DST).mkdir(parents=True, exist_ok=True)
     dataset = load_dataset(DATASET, split="train")
     dataset.set_transform(preprocess)
     dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, num_workers=8, pin_memory=True)
