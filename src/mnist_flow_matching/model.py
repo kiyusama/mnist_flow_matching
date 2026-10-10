@@ -1,7 +1,8 @@
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 import math
+
+import torch
+import torch.nn.functional as F
+from torch import nn
 
 
 def get_2d_sinusoidal_pos_emb(emb_dim, grid_size):
