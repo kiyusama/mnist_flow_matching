@@ -6,19 +6,21 @@ from torch import nn
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
-from torchvision import datasets, transforms
 from torchvision.utils import save_image
 from tqdm import tqdm
 
+from mnist_flow_matching.data import LatentDataset
 from mnist_flow_matching.model import DiT
+from mnist_flow_matching.vae import VAECodec
 
 # ハイパーパラメータ
 BATCH_SIZE = 96
 EPOCHS = 2000
 NUM_STEPS = 50
 LR = 1e-4
+DATA_DIR = "data/latents/imagenette2/train"
 IMAGE_SIZE = 32
-CHANNELS = 3
+CHANNELS = 32
 PATCH_SIZE = 2
 NUM_LABELS = 10
 NULL_LABEL_ID = NUM_LABELS
@@ -60,7 +62,7 @@ def generate_images(model, num_images, labels):
         x = x + vector * dt
 
     model.train()
-    return x.cpu()
+    return x
 
 
 def train():
@@ -78,16 +80,8 @@ def train():
     output_dir.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    # [-1,1]に正規化
-    transform = transforms.Compose(
-        [
-            transforms.RandomHorizontalFlip(),
-            transforms.ToTensor(),
-            transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
-        ]
-    )
-
-    dataset = datasets.CIFAR10(root="./data", train=True, download=True, transform=transform)
+    # 事前にVAEで変換した潜在を読む
+    dataset = LatentDataset(DATA_DIR)
     dataloader = DataLoader(
         dataset,
         batch_size=BATCH_SIZE,
@@ -111,6 +105,9 @@ def train():
 
     # EMAモデル
     ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(EMA_DECAY))
+
+    # 生成した潜在を画像に戻す用
+    codec = VAECodec().to(DEVICE)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     criterion = nn.MSELoss()
@@ -190,7 +187,8 @@ def train():
         if (epoch + 1) % 10 == 0:
             sample_labels = torch.arange(25, device=DEVICE) % NUM_LABELS
             # 生成にはEMAモデルを使用
-            imgs = generate_images(ema_model, 25, sample_labels)
+            # 潜在を画像にデコード
+            imgs = codec.decode(generate_images(ema_model, 25, sample_labels)).cpu()
             # 画像を1枚にまとめて保存
             save_image(
                 imgs,

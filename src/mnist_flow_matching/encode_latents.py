@@ -44,7 +44,7 @@ def encode():
         labels.append(batch_labels)
 
     latents.flush()
-    np.save(f"{DST}/labels.npy", torch.cat(batch_labels).numpy())
+    np.save(f"{DST}/labels.npy", torch.cat(labels).numpy())
 
 
 if __name__ == "__main__":
