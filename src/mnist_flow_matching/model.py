@@ -5,14 +5,21 @@ import torch.nn.functional as F
 from torch import nn
 
 
+def sinusoidal_emb(pos, dim, max_period=10000.0):
+    # sin用とcos用に分ける
+    half_dim = dim // 2
+    # 角周波数の計算
+    omega = math.log(max_period) / (half_dim - 1)
+    omega = torch.exp(torch.arange(half_dim, device=pos.device) * -omega)
+    # sin cosをまとめる
+    args = pos.float().unsqueeze(-1) * omega
+    return torch.cat([args.sin(), args.cos()], dim=-1)
+
+
 def get_2d_sinusoidal_pos_emb(emb_dim, grid_size):
-
-    # Y座標用とX座標用に分ける
-    half_dim = emb_dim // 2
-
     # グリッドを作成
-    rows = torch.arange(grid_size, dtype=torch.float32)
-    cols = torch.arange(grid_size, dtype=torch.float32)
+    rows = torch.arange(grid_size)
+    cols = torch.arange(grid_size)
 
     # メッシュグリッドを作成
     y_grid, x_grid = torch.meshgrid(rows, cols, indexing="ij")
@@ -21,18 +28,11 @@ def get_2d_sinusoidal_pos_emb(emb_dim, grid_size):
     y_grid = y_grid.flatten()
     x_grid = x_grid.flatten()
 
-    # 角周波数の計算
-    # Y, Xそれぞれさらにsin, cosで分割
-    omega_dim = half_dim // 2
-    omega = math.log(10000.0) / (omega_dim - 1)
-    omega = torch.exp(torch.arange(omega_dim, dtype=torch.float32) * -omega)
+    # Y座標用とX座標用に分ける
+    half_dim = emb_dim // 2
+    y_emb = sinusoidal_emb(y_grid, half_dim)
+    x_emb = sinusoidal_emb(x_grid, half_dim)
 
-    # sin cosをまとめる
-    y_out = y_grid.unsqueeze(1) * omega.unsqueeze(0)
-    y_emb = torch.cat([torch.sin(y_out), torch.cos(y_out)], dim=-1)
-    # sin cosをまとめる
-    x_out = x_grid.unsqueeze(1) * omega.unsqueeze(0)
-    x_emb = torch.cat([torch.sin(x_out), torch.cos(x_out)], dim=-1)
     # YとXをまとめる
     pos_emb = torch.cat([y_emb, x_emb], dim=-1)
 
@@ -68,15 +68,7 @@ class SinusoidalPositionEmbeddings(nn.Module):
 
     def forward(self, time):
         # timeは[0,1]から[0,1000]へ
-        time = time * 1000
-
-        device = time.device
-        half_dim = self.dim // 2
-        embeddings = math.log(10000) / (half_dim - 1)
-        embeddings = torch.exp(torch.arange(half_dim, device=device) * -embeddings)
-        embeddings = time.unsqueeze(1) * embeddings.unsqueeze(0)
-        embeddings = torch.cat((embeddings.sin(), embeddings.cos()), dim=-1)
-        return embeddings
+        return sinusoidal_emb(time * 1000, self.dim)
 
 
 class MLP(nn.Module):
