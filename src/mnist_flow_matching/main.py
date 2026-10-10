@@ -13,10 +13,10 @@ from tqdm import tqdm
 from mnist_flow_matching.model import DiT
 
 # ハイパーパラメータ
-BATCH_SIZE = 128
+BATCH_SIZE = 96
 EPOCHS = 2000
 NUM_STEPS = 50
-LR = 3e-4
+LR = 1e-4
 IMAGE_SIZE = 32
 CHANNELS = 3
 PATCH_SIZE = 2
@@ -104,9 +104,9 @@ def train():
         patch_size=PATCH_SIZE,
         in_channels=CHANNELS,
         out_channels=CHANNELS,
-        hidden_size=384,
+        hidden_size=768,
         depth=12,
-        num_heads=6,
+        num_heads=12,
         num_labels=NUM_LABELS + 1,  # CFG用に+1
     ).to(DEVICE)
 
