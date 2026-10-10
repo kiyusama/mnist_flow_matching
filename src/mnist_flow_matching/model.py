@@ -150,16 +150,16 @@ class DiTBlock(nn.Module):
         B, N, C = x.shape
 
         # 6つの変調パラメータを生成、分割
-        shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = self.adaLN_modulation(cond_emb).chunk(
-            6, dim=1
+        shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = (
+            self.adaLN_modulation(cond_emb).unsqueeze(1).chunk(6, dim=-1)
         )
 
         # =============================
         # Attentionブロック
         # =============================
 
-        # 正規化
-        normed_x1 = self.norm1(x) * (1 + scale_msa.unsqueeze(1)) + shift_msa.unsqueeze(1)
+        # AdaLN変調
+        normed_x1 = self.norm1(x) * (1 + scale_msa) + shift_msa
 
         # Q, K, Vの計算と分割
         qkv = self.qkv(normed_x1)
@@ -183,20 +183,20 @@ class DiTBlock(nn.Module):
         attn_out = self.proj_out(attn_out)
 
         # 残差接続
-        x = x + gate_msa.unsqueeze(1) * attn_out
+        x = x + gate_msa * attn_out
 
         # =============================
         # MLP ブロック
         # =============================
 
-        # 正規化
-        normed_x2 = self.norm2(x) * (1 + scale_mlp.unsqueeze(1)) + shift_mlp.unsqueeze(1)
+        # AdaLN変調
+        normed_x2 = self.norm2(x) * (1 + scale_mlp) + shift_mlp
 
         # MLPの計算
         mlp_out = self.mlp(normed_x2)
 
         # 残差接続
-        x = x + gate_mlp.unsqueeze(1) * mlp_out
+        x = x + gate_mlp * mlp_out
         return x
 
 
@@ -218,7 +218,7 @@ class FinalLayer(nn.Module):
         )
 
         # パッチ１つにつき1次元配列になるよう整形
-        out_dim = (patch_size**2) * out_channels
+        out_dim = out_channels * patch_size**2
         self.linear = nn.Linear(hidden_size, out_dim, bias=True)
 
         # AdaLN-Zeroの初期化
@@ -228,8 +228,10 @@ class FinalLayer(nn.Module):
         nn.init.zeros_(self.linear.bias)
 
     def forward(self, x, cond_emb):
-        shift, scale = self.adaLN_modulation(cond_emb).chunk(2, dim=-1)
-        x = self.norm(x) * (1 + scale.unsqueeze(1)) + shift.unsqueeze(1)
+        # 2つの変調パラメータを生成、分割
+        shift, scale = self.adaLN_modulation(cond_emb).unsqueeze(1).chunk(2, dim=-1)
+        # AdaLN変調
+        x = self.norm(x) * (1 + scale) + shift
         x = self.linear(x)
         return x
 
@@ -291,15 +293,11 @@ class DiT(nn.Module):
     # パッチを結合して１枚の画像に戻す
     def reshape(self, x):
         B = x.shape[0]
-        p = self.patch_size
         h = w = self.grid_size
-        c = self.out_channels
 
-        x = x.view(B, h, w, p, p, c)
-        # 並べ替え
-        x = x.permute(0, 5, 1, 3, 2, 4)
-        # 隣り合うパッチを結合
-        x = x.contiguous().view(B, c, h * p, w * p)
+        x = x.transpose(1, 2).reshape(B, -1, h, w)
+        # チャンネルを空間に展開
+        x = F.pixel_shuffle(x, self.patch_size)
 
         return x
 
