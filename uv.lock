@@ -649,6 +649,7 @@ source = { editable = "." }
 dependencies = [
     { name = "diffusers" },
     { name = "matplotlib" },
+    { name = "numpy" },
     { name = "tensorboard" },
     { name = "torch" },
     { name = "torchvision" },
@@ -667,6 +668,7 @@ dev = [
 requires-dist = [
     { name = "diffusers", specifier = ">=0.41.0" },
     { name = "matplotlib", specifier = ">=3.10.9" },
+    { name = "numpy", specifier = ">=2.4.4" },
     { name = "tensorboard", specifier = ">=2.20.0" },
     { name = "torch", specifier = ">=2.11.0" },
     { name = "torchvision", specifier = ">=0.26.0" },
