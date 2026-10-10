@@ -26,6 +26,7 @@ CFG_DROP_PROB = 0.1
 CFG_SCALE = 2.0
 EMA_DECAY = 0.9999
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+RESUME = None  # 再開する場合は Path("runs/xxx/checkpoints/last.pt")
 
 
 @torch.no_grad()
@@ -65,8 +66,9 @@ def generate_images(model, num_images, labels):
 def train():
 
     # 結果保存用のdir名に日時を使用
+    # 再開時は元のdirを使う
     run_name = datetime.now().strftime("%Y%m%d_%H%M%S")
-    run_dir = Path("runs") / run_name
+    run_dir = RESUME.parent.parent if RESUME else Path("runs") / run_name
 
     checkpoint_dir = run_dir / "checkpoints"
     output_dir = run_dir / "outputs"
@@ -75,9 +77,6 @@ def train():
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     output_dir.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
-
-    # tensorboardの初期化
-    writer = SummaryWriter(log_dir=log_dir)
 
     # [-1,1]に正規化
     transform = transforms.Compose(
@@ -113,17 +112,28 @@ def train():
     # EMAモデル
     ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(EMA_DECAY))
 
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
+    criterion = nn.MSELoss()
+
+    start_epoch = 0
+    if RESUME:
+        ckpt = torch.load(RESUME, map_location=DEVICE, weights_only=True)
+        model.load_state_dict(ckpt["model"])
+        ema_model.load_state_dict(ckpt["ema"])
+        optimizer.load_state_dict(ckpt["optimizer"])
+        start_epoch = ckpt["epoch"]
+
     model.compile()
     ema_model.compile()
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
-    criterion = nn.MSELoss()
+    # tensorboardの初期化
+    writer = SummaryWriter(log_dir=log_dir, purge_step=start_epoch + 1)
 
     # ========================
     # 学習ループ
     # ========================
 
-    for epoch in range(EPOCHS):
+    for epoch in range(start_epoch, EPOCHS):
         model.train()
         epoch_loss = 0
         pbar = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{EPOCHS}")
@@ -190,9 +200,16 @@ def train():
                 value_range=(-1, 1),
             )
 
-            # 重みの保存
-            torch.save(model.state_dict(), checkpoint_dir / f"model_{epoch + 1}.pth")
-            torch.save(ema_model.module.state_dict(), checkpoint_dir / f"model_{epoch + 1}_ema.pth")
+            # チェックポイント保存
+            torch.save(
+                {
+                    "epoch": epoch + 1,
+                    "model": model.state_dict(),
+                    "ema": ema_model.state_dict(),
+                    "optimizer": optimizer.state_dict(),
+                },
+                checkpoint_dir / "last.pt",
+            )
 
 
 if __name__ == "__main__":
