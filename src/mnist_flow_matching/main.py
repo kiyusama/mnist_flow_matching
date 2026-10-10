@@ -3,7 +3,6 @@ from pathlib import Path
 
 import torch
 from torch import nn
-from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
@@ -114,33 +113,6 @@ def train():
     criterion = nn.MSELoss()
 
     # ========================
-    # 学習率スケジューラ
-    # ========================
-
-    total_steps = EPOCHS * len(dataloader)
-    warmup_steps = int(total_steps * 0.05)
-
-    # ウォームアップ
-    warmup_scheduler = LinearLR(
-        optimizer,
-        start_factor=0.01,
-        end_factor=1.0,
-        total_iters=warmup_steps,
-    )
-    # コサイン減衰
-    cosine_scheduler = CosineAnnealingLR(
-        optimizer,
-        T_max=(total_steps - warmup_steps),
-        eta_min=1e-6,
-    )
-    # 2つのスケジューラを結合
-    scheduler = SequentialLR(
-        optimizer,
-        schedulers=[warmup_scheduler, cosine_scheduler],
-        milestones=[warmup_steps],
-    )
-
-    # ========================
     # 学習ループ
     # ========================
 
@@ -188,8 +160,6 @@ def train():
             # 勾配のクリッピング
             nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
-            # 学習率の減衰
-            scheduler.step()
             # EMAも更新
             ema_model.update_parameters(model)
 
