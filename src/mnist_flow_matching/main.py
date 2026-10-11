@@ -15,7 +15,7 @@ from mnist_flow_matching.vae import VAECodec
 
 # ハイパーパラメータ
 BATCH_SIZE = 96
-EPOCHS = 2000
+EPOCHS = 100
 NUM_STEPS = 50
 LR = 1e-4
 DATA_DIR = "data/latents/imagenet/train"
