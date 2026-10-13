@@ -8,13 +8,11 @@ from torchvision import transforms
 from tqdm import tqdm
 
 from mnist_flow_matching.data import latent_path
+from mnist_flow_matching.main import BATCH_SIZE, DEVICE, IMAGE_SIZE
 from mnist_flow_matching.vae import VAECodec
 
 DATASET = "ILSVRC/imagenet-1k"
 DST = Path("data/latents/imagenet/train")
-IMAGE_SIZE = 256
-BATCH_SIZE = 32
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 # 短辺を揃えて中央を切り出し、[-1,1] に正規化
 transform = transforms.Compose(

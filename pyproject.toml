@@ -29,6 +29,7 @@ build-backend = "hatchling.build"
 
 [tool.poe.tasks]
 run = "python -m mnist_flow_matching.main"
+infer = "python -m mnist_flow_matching.infer"
 encode = "python -m mnist_flow_matching.encode_latents"
 tb = "tensorboard --logdir logs"
 lint = "ruff check . --fix"
