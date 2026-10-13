@@ -138,7 +138,18 @@ def train():
         avg_epoch_loss = epoch_loss / len(dataloader)
         writer.add_scalar("Loss/train", avg_epoch_loss, epoch + 1)
 
-        if (epoch + 1) % config.SAVE_EVERY == 0:
+        # チェックポイント保存
+        torch.save(
+            {
+                "epoch": epoch + 1,
+                "model": model.state_dict(),
+                "ema": ema_model.state_dict(),
+                "optimizer": optimizer.state_dict(),
+            },
+            checkpoint_dir / "last.pt",
+        )
+
+        if (epoch + 1) % config.SAMPLE_EVERY == 0:
             sample_labels = torch.arange(config.NUM_SAMPLES, device=config.DEVICE) % config.NUM_LABELS
             # 生成にはEMAモデルを使用
             # 潜在を画像にデコード
@@ -150,17 +161,6 @@ def train():
                 nrow=config.SAMPLE_NROW,
                 normalize=True,
                 value_range=(-1, 1),
-            )
-
-            # チェックポイント保存
-            torch.save(
-                {
-                    "epoch": epoch + 1,
-                    "model": model.state_dict(),
-                    "ema": ema_model.state_dict(),
-                    "optimizer": optimizer.state_dict(),
-                },
-                checkpoint_dir / "last.pt",
             )
 
 

@@ -23,7 +23,7 @@ LR = 1e-4
 WEIGHT_DECAY = 1e-4
 CFG_DROP_PROB = 0.1
 EMA_DECAY = 0.9999
-SAVE_EVERY = 10  # 何エポックごとにサンプル生成と保存をするか
+SAMPLE_EVERY = 10
 
 NUM_STEPS = 50
 CFG_SCALE = 2.0
