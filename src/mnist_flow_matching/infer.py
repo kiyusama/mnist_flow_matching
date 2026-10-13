@@ -5,8 +5,8 @@ from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torchvision.utils import save_image
 
 from mnist_flow_matching import config
-from mnist_flow_matching.main import generate_images
 from mnist_flow_matching.model import DiT
+from mnist_flow_matching.train import generate_images
 from mnist_flow_matching.vae import VAECodec
 
 CKPT = None  # runs/xxx/checkpoints/last.pt
