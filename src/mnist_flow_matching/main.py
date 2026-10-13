@@ -9,41 +9,28 @@ from torch.utils.tensorboard import SummaryWriter
 from torchvision.utils import save_image
 from tqdm import tqdm
 
+from mnist_flow_matching import config
 from mnist_flow_matching.data import LatentDataset
 from mnist_flow_matching.model import DiT
 from mnist_flow_matching.vae import VAECodec
 
-# ハイパーパラメータ
-BATCH_SIZE = 96
-EPOCHS = 100
-NUM_STEPS = 50
-LR = 1e-4
-DATA_DIR = "data/latents/imagenet/train"
-IMAGE_SIZE = 32
-CHANNELS = 32
-PATCH_SIZE = 2
-NUM_LABELS = 1000
-NULL_LABEL_ID = NUM_LABELS
-CFG_DROP_PROB = 0.1
-CFG_SCALE = 2.0
-EMA_DECAY = 0.9999
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-RESUME = None  # 再開する場合は Path("runs/xxx/checkpoints/last.pt")
+# 再開する場合は Path("runs/xxx/checkpoints/last.pt")
+RESUME = None
 
 
 @torch.no_grad()
 def generate_images(model, num_images, labels):
     model.eval()  # 推論モードへ
     # 完全にランダムなノイズからスタート
-    x = torch.randn((num_images, CHANNELS, IMAGE_SIZE, IMAGE_SIZE), device=DEVICE)
+    x = torch.randn((num_images, config.LATENT_CHANNELS, config.LATENT_SIZE, config.LATENT_SIZE), device=config.DEVICE)
 
     # 条件なしラベルも用意
-    null_labels = torch.full_like(labels, NULL_LABEL_ID)
+    null_labels = torch.full_like(labels, config.NULL_LABEL_ID)
 
-    dt = 1 / NUM_STEPS
-    for i in tqdm(range(NUM_STEPS), desc="Sampling"):
+    dt = 1 / config.NUM_STEPS
+    for i in tqdm(range(config.NUM_STEPS), desc="Sampling"):
         # 現在のtはなにか
-        t = torch.full((num_images,), i * dt, device=DEVICE, dtype=torch.float32)
+        t = torch.full((num_images,), i * dt, device=config.DEVICE, dtype=torch.float32)
 
         # 条件あり用となし用をまとめる
         x_double = torch.cat([x, x], dim=0)
@@ -51,14 +38,14 @@ def generate_images(model, num_images, labels):
         labels_double = torch.cat([labels, null_labels], dim=0)
 
         # 予測ベクトル
-        with torch.amp.autocast(DEVICE, dtype=torch.bfloat16):
+        with torch.amp.autocast(config.DEVICE, dtype=torch.bfloat16):
             predicted_vector_double = model(x_double, t_double, labels_double)
 
         # 条件付きと条件なしの結果を分割
         v_cond, v_uncond = predicted_vector_double.float().chunk(2, dim=0)
 
         # CFG込のベクトルを計算
-        vector = v_uncond + CFG_SCALE * (v_cond - v_uncond)
+        vector = v_uncond + config.CFG_SCALE * (v_cond - v_uncond)
         x = x + vector * dt
 
     model.train()
@@ -81,10 +68,10 @@ def train():
     log_dir.mkdir(parents=True, exist_ok=True)
 
     # 事前にVAEで変換した潜在を読む
-    dataset = LatentDataset(DATA_DIR)
+    dataset = LatentDataset(config.LATENTS_DIR)
     dataloader = DataLoader(
         dataset,
-        batch_size=BATCH_SIZE,
+        batch_size=config.BATCH_SIZE,
         shuffle=True,
         num_workers=8,
         pin_memory=True,
@@ -93,28 +80,28 @@ def train():
     )
 
     model = DiT(
-        img_size=IMAGE_SIZE,
-        patch_size=PATCH_SIZE,
-        in_channels=CHANNELS,
-        out_channels=CHANNELS,
-        hidden_size=768,
-        depth=12,
-        num_heads=12,
-        num_labels=NUM_LABELS + 1,  # CFG用に+1
-    ).to(DEVICE)
+        img_size=config.LATENT_SIZE,
+        patch_size=config.PATCH_SIZE,
+        in_channels=config.LATENT_CHANNELS,
+        out_channels=config.LATENT_CHANNELS,
+        hidden_size=config.HIDDEN_SIZE,
+        depth=config.DEPTH,
+        num_heads=config.NUM_HEADS,
+        num_labels=config.NUM_LABELS + 1,  # CFG用に+1
+    ).to(config.DEVICE)
 
     # EMAモデル
-    ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(EMA_DECAY))
+    ema_model = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(config.EMA_DECAY))
 
     # 生成した潜在を画像に戻す用
-    codec = VAECodec().to(DEVICE)
+    codec = VAECodec().to(config.DEVICE)
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=config.LR, weight_decay=config.WEIGHT_DECAY)
     criterion = nn.MSELoss()
 
     start_epoch = 0
     if RESUME:
-        ckpt = torch.load(RESUME, map_location=DEVICE, weights_only=True)
+        ckpt = torch.load(RESUME, map_location=config.DEVICE, weights_only=True)
         model.load_state_dict(ckpt["model"])
         ema_model.load_state_dict(ckpt["ema"])
         optimizer.load_state_dict(ckpt["optimizer"])
@@ -130,19 +117,19 @@ def train():
     # 学習ループ
     # ========================
 
-    for epoch in range(start_epoch, EPOCHS):
+    for epoch in range(start_epoch, config.EPOCHS):
         model.train()
         epoch_loss = 0
-        pbar = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{EPOCHS}")
+        pbar = tqdm(dataloader, desc=f"Epoch {epoch + 1}/{config.EPOCHS}")
 
         for images, labels in pbar:
             # t=1の画像
-            x_1 = images.to(DEVICE)
-            labels = labels.to(DEVICE)
+            x_1 = images.to(config.DEVICE)
+            labels = labels.to(config.DEVICE)
 
             # nullラベルを混入させる
-            drop_mask = torch.rand(labels.shape[0], device=DEVICE) < CFG_DROP_PROB
-            labels = labels.masked_fill(drop_mask, NULL_LABEL_ID)
+            drop_mask = torch.rand(labels.shape[0], device=config.DEVICE) < config.CFG_DROP_PROB
+            labels = labels.masked_fill(drop_mask, config.NULL_LABEL_ID)
 
             # t=0の画像(ノイズ)
             x_0 = torch.randn_like(x_1)
@@ -151,9 +138,9 @@ def train():
             target_vector = x_1 - x_0
 
             # 各バッチにランダムなtを設定。範囲は[0,1]
-            t = torch.rand((x_1.size(0),), device=DEVICE)
+            t = torch.rand((x_1.size(0),), device=config.DEVICE)
             # 重点サンプリングで0.5前後を中心に学習するようにする
-            # z = torch.randn((x_1.size(0),), device=DEVICE)
+            # z = torch.randn((x_1.size(0),), device=config.DEVICE)
             # t = torch.sigmoid(z)
 
             # x_t計算用に変形したものも用意
@@ -163,7 +150,7 @@ def train():
             x_t = t_expand * x_1 + (1 - t_expand) * x_0
 
             # AMP (cuda限定)
-            with torch.amp.autocast(DEVICE, dtype=torch.bfloat16):
+            with torch.amp.autocast(config.DEVICE, dtype=torch.bfloat16):
                 # ベクトルを予測
                 predicted_vector = model(x_t, t, labels)
                 # 損失計算
@@ -184,16 +171,16 @@ def train():
         avg_epoch_loss = epoch_loss / len(dataloader)
         writer.add_scalar("Loss/train", avg_epoch_loss, epoch + 1)
 
-        if (epoch + 1) % 10 == 0:
-            sample_labels = torch.arange(25, device=DEVICE) % NUM_LABELS
+        if (epoch + 1) % config.SAVE_EVERY == 0:
+            sample_labels = torch.arange(config.NUM_SAMPLES, device=config.DEVICE) % config.NUM_LABELS
             # 生成にはEMAモデルを使用
             # 潜在を画像にデコード
-            imgs = codec.decode(generate_images(ema_model, 25, sample_labels)).cpu()
+            imgs = codec.decode(generate_images(ema_model, config.NUM_SAMPLES, sample_labels)).cpu()
             # 画像を1枚にまとめて保存
             save_image(
                 imgs,
                 output_dir / f"img_{epoch + 1}.png",
-                nrow=5,
+                nrow=config.SAMPLE_NROW,
                 normalize=True,
                 value_range=(-1, 1),
             )
